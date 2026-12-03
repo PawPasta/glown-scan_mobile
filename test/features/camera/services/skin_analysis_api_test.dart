@@ -90,15 +90,22 @@ void main() {
       addTearDown(api.close);
 
       expect((await api.getConsentInfo()).aiProvider, 'GROQ');
+      final stages = <AnalysisUploadStage>[];
       final queued = await api.analyze(
         XFile(photo.path),
         consentAccepted: true,
         consentInfo: _consentInfo,
         idempotencyKey: 'retry-safe-key',
+        onProgress: stages.add,
       );
       final completed = await api.getStatus(queued.id);
 
       expect(queued.status, 'QUEUED');
+      expect(stages, [
+        AnalysisUploadStage.preparing,
+        AnalysisUploadStage.uploading,
+        AnalysisUploadStage.submitting,
+      ]);
       expect(completed.status, 'SUCCEEDED');
       expect(completed.result, {'quality': 'good'});
     },

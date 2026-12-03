@@ -29,4 +29,5 @@ class ApiEndpoints {
   static const notifications = '/notifications';
   static const products = '/products';
   static const deviceMe = '/devices/me';
+  static const accountEntitlements = '/account/entitlements';
 }

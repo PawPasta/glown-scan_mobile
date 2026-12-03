@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/widgets/experience_widgets.dart';
 import '../services/product_api.dart';
 
 class ProductDetailPage extends StatefulWidget {
@@ -13,7 +14,7 @@ class ProductDetailPage extends StatefulWidget {
 
 class _ProductDetailPageState extends State<ProductDetailPage> {
   late final ProductApi _api = widget.api ?? ProductApi();
-  late final Future<ProductDetail> _product = _api.get(widget.productId);
+  late Future<ProductDetail> _product = _api.get(widget.productId);
   @override
   void dispose() {
     if (widget.api == null) _api.close();
@@ -37,8 +38,18 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
     body: FutureBuilder<ProductDetail>(
       future: _product,
       builder: (context, snapshot) {
-        if (!snapshot.hasData) {
-          return const Center(child: CircularProgressIndicator());
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const ContentSkeleton();
+        }
+        if (snapshot.hasError) {
+          return ActionMessage(
+            title: 'Product details could not load',
+            message: 'Check your connection and try again.',
+            actionLabel: 'Try again',
+            onAction: () => setState(() {
+              _product = _api.get(widget.productId);
+            }),
+          );
         }
         final item = snapshot.requireData;
         return ListView(

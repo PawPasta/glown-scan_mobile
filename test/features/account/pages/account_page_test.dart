@@ -21,23 +21,29 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(api.getProfileCalls, 0);
+    expect(api.getProfileCalls, 1);
+    expect(find.text('Bèo Bảo'), findsOneWidget);
     expect(find.text('Profile'), findsOneWidget);
     expect(find.text('Change password'), findsOneWidget);
-    expect(find.text('Log out'), findsOneWidget);
     expect(find.byIcon(Icons.person_outline_rounded), findsOneWidget);
     expect(find.byIcon(Icons.lock_outline_rounded), findsOneWidget);
-    expect(find.byIcon(Icons.logout_rounded), findsOneWidget);
 
+    await tester.scrollUntilVisible(find.text('Profile'), 220);
+    await tester.ensureVisible(find.text('Profile'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Profile'));
     await tester.pumpAndSettle();
-    expect(api.getProfileCalls, 1);
+    expect(api.getProfileCalls, 2);
     expect(find.byType(ProfilePage), findsOneWidget);
     expect(find.text('Bèo Bảo'), findsOneWidget);
     expect(find.text('Male'), findsOneWidget);
 
     await tester.pageBack();
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Log out'), 220);
+    await tester.ensureVisible(find.text('Log out'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.logout_rounded), findsOneWidget);
     await tester.tap(find.text('Log out'));
     expect(logoutCalls, 1);
   });
