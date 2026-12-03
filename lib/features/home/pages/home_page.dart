@@ -11,11 +11,14 @@ import '../../camera/pages/camera_analysis_page.dart';
 import '../../notifications/services/device_registration_service.dart';
 import '../../routine/pages/routine_page.dart';
 import '../../skin/pages/skin_hub_page.dart';
+import '../services/dashboard_api.dart';
+import '../widgets/home_overview.dart';
 
 class HomePage extends StatefulWidget {
-  const HomePage({this.sessionStorage, super.key});
+  const HomePage({this.sessionStorage, this.dashboardApi, super.key});
 
   final AuthSessionStore? sessionStorage;
+  final DashboardApiContract? dashboardApi;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -24,6 +27,8 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   static const _titles = ['Home', 'Analysis', 'Camera', 'Routine', 'Account'];
   int _selectedIndex = 0;
+
+  void _selectTab(int index) => setState(() => _selectedIndex = index);
 
   Future<void> _logout() async {
     final sessionStorage = widget.sessionStorage ?? AuthSessionStorage();
@@ -80,12 +85,12 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _bodyForSelectedTab() => switch (_selectedIndex) {
-    0 => const _HomeOverview(),
-    1 => const SkinHubPage(),
-    2 => const CameraAnalysisPage(),
+    0 => HomeOverview(api: widget.dashboardApi, onNavigate: _selectTab),
+    1 => SkinHubPage(onNewScan: () => _selectTab(2)),
+    2 => CameraAnalysisPage(onOpenHistory: () => _selectTab(1)),
     3 => const RoutinePage(),
     4 => AccountPage(onLogout: _logout),
-    _ => const _HomeOverview(),
+    _ => HomeOverview(api: widget.dashboardApi, onNavigate: _selectTab),
   };
 
   @override
@@ -148,115 +153,6 @@ class _CameraTabIcon extends StatelessWidget {
       Icons.camera_alt_rounded,
       color: AppTheme.paper,
       size: 22,
-    ),
-  );
-}
-
-class _HomeOverview extends StatelessWidget {
-  const _HomeOverview();
-
-  @override
-  Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
-    children: [
-      Text(
-        'Care that starts with understanding.',
-        style: Theme.of(context).textTheme.headlineMedium,
-      ),
-      const SizedBox(height: 10),
-      Text(
-        'Your personal space for learning about your skin and building a thoughtful routine.',
-        style: Theme.of(context).textTheme.bodyLarge
-            ?.copyWith(color: AppTheme.mutedText),
-      ),
-      const SizedBox(height: 24),
-      Container(
-        padding: const EdgeInsets.all(22),
-        decoration: BoxDecoration(
-          color: AppTheme.sand,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppTheme.softBorder),
-        ),
-        child: const Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(Icons.auto_awesome_outlined, color: AppTheme.deepRose),
-            SizedBox(height: 14),
-            Text(
-              'Your skin journey',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
-            ),
-            SizedBox(height: 8),
-            Text(
-              'GlowScan is building tools to help you understand your skin, explore personalized care, and follow your progress.',
-            ),
-          ],
-        ),
-      ),
-      const SizedBox(height: 24),
-      Text('Coming into focus', style: Theme.of(context).textTheme.titleLarge),
-      const SizedBox(height: 12),
-      const _HomeFeatureRow(
-        icon: Icons.face_retouching_natural_outlined,
-        title: 'Skin analysis',
-        subtitle: 'Understand your skin and track changes over time.',
-      ),
-      const SizedBox(height: 12),
-      const _HomeFeatureRow(
-        icon: Icons.spa_outlined,
-        title: 'Personal routines',
-        subtitle: 'Build simple morning and evening care habits.',
-      ),
-      const SizedBox(height: 12),
-      const _HomeFeatureRow(
-        icon: Icons.shopping_bag_outlined,
-        title: 'Product discoveries',
-        subtitle: 'Explore recommendations shaped around your skin profile.',
-      ),
-      const SizedBox(height: 16),
-      Text(
-        'These skincare features are not available yet.',
-        style: Theme.of(context).textTheme.bodySmall,
-      ),
-    ],
-  );
-}
-
-class _HomeFeatureRow extends StatelessWidget {
-  const _HomeFeatureRow({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(
-      color: const Color(0xFFFFFDFD),
-      borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: AppTheme.softBorder),
-    ),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(icon, color: AppTheme.deepRose),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
-              const SizedBox(height: 4),
-              Text(subtitle, style: Theme.of(context).textTheme.bodyMedium),
-            ],
-          ),
-        ),
-      ],
     ),
   );
 }

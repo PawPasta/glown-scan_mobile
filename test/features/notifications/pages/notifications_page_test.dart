@@ -21,10 +21,34 @@ void main() {
     expect(find.text('Second notification'), findsOneWidget);
     expect(find.text('Load more'), findsNothing);
   });
+
+  testWidgets('a failed preference save keeps settings and offers recovery', (
+    tester,
+  ) async {
+    final api = _PagedNotificationApi()..failSave = true;
+    await tester.pumpWidget(MaterialApp(home: NotificationsPage(api: api)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Routine reminders'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Your changes could not be saved. Please try again.'),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<SwitchListTile>(
+            find.widgetWithText(SwitchListTile, 'Routine reminders'),
+          )
+          .value,
+      isTrue,
+    );
+    expect(tester.takeException(), isNull);
+  });
 }
 
 class _PagedNotificationApi implements NotificationApiContract {
   final requestedPages = <int>[];
+  bool failSave = false;
 
   @override
   Future<NotificationPreferences> getPreferences() async =>
@@ -53,7 +77,10 @@ class _PagedNotificationApi implements NotificationApiContract {
   @override
   Future<NotificationPreferences> savePreferences(
     NotificationPreferences value,
-  ) async => value;
+  ) async {
+    if (failSave) throw StateError('Private internal error');
+    return value;
+  }
 
   @override
   Future<void> markRead(String id) async {}

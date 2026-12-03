@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/network/api_client.dart';
+import '../../../core/widgets/experience_widgets.dart';
 import '../services/notification_api.dart';
 
 class NotificationsPage extends StatefulWidget {
@@ -14,6 +15,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
   late final NotificationApiContract _api = widget.api ?? NotificationApi();
   late Future<_NotificationData> _data = _load();
   bool _isLoadingMore = false;
+  bool _saving = false;
   Future<_NotificationData> _load() async => _NotificationData(
     await _api.getPreferences(),
     await _api.getNotifications(),
@@ -60,14 +62,32 @@ class _NotificationsPageState extends State<NotificationsPage> {
     super.dispose();
   }
 
-  Future<void> _save(NotificationPreferences value) async {
-    await _api.savePreferences(value);
-    if (mounted) {
-      setState(() {
-        _data = _load();
-      });
+  Future<void> _mutate(Future<void> Function() action) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      await action();
+      if (mounted) {
+        setState(() {
+          _data = _load();
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Your changes could not be saved. Please try again.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
+
+  Future<void> _save(NotificationPreferences value) => _mutate(() async {
+    await _api.savePreferences(value);
+  });
 
   NotificationPreferences _copyPreferences(
     NotificationPreferences current, {
@@ -92,16 +112,16 @@ class _NotificationsPageState extends State<NotificationsPage> {
       future: _data,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
-          return const Center(child: CircularProgressIndicator());
+          return const ContentSkeleton();
         }
         if (snapshot.hasError) {
-          return Center(
-            child: FilledButton(
-              onPressed: () => setState(() {
-                _data = _load();
-              }),
-              child: const Text('Try again'),
-            ),
+          return ActionMessage(
+            title: 'Notifications could not load',
+            message: 'Check your connection and try again.',
+            actionLabel: 'Try again',
+            onAction: () => setState(() {
+              _data = _load();
+            }),
           );
         }
         final data = snapshot.requireData;
@@ -112,28 +132,40 @@ class _NotificationsPageState extends State<NotificationsPage> {
             SwitchListTile(
               title: const Text('Routine reminders'),
               value: data.preferences.routineReminders,
-              onChanged: (v) => _save(
-                _copyPreferences(data.preferences, routineReminders: v),
-              ),
+              onChanged: _saving
+                  ? null
+                  : (v) => _save(
+                      _copyPreferences(data.preferences, routineReminders: v),
+                    ),
             ),
             SwitchListTile(
               title: const Text('Analysis updates'),
               value: data.preferences.analysisUpdates,
-              onChanged: (v) =>
-                  _save(_copyPreferences(data.preferences, analysisUpdates: v)),
+              onChanged: _saving
+                  ? null
+                  : (v) => _save(
+                      _copyPreferences(data.preferences, analysisUpdates: v),
+                    ),
             ),
             SwitchListTile(
               title: const Text('Product recommendations'),
               value: data.preferences.productRecommendations,
-              onChanged: (v) => _save(
-                _copyPreferences(data.preferences, productRecommendations: v),
-              ),
+              onChanged: _saving
+                  ? null
+                  : (v) => _save(
+                      _copyPreferences(
+                        data.preferences,
+                        productRecommendations: v,
+                      ),
+                    ),
             ),
             SwitchListTile(
               title: const Text('Marketing updates'),
               value: data.preferences.marketing,
-              onChanged: (v) =>
-                  _save(_copyPreferences(data.preferences, marketing: v)),
+              onChanged: _saving
+                  ? null
+                  : (v) =>
+                        _save(_copyPreferences(data.preferences, marketing: v)),
             ),
             ListTile(
               contentPadding: EdgeInsets.zero,
@@ -146,35 +178,26 @@ class _NotificationsPageState extends State<NotificationsPage> {
             const SizedBox(height: 18),
             Text('Inbox', style: Theme.of(context).textTheme.titleLarge),
             TextButton(
-              onPressed: () async {
-                await _api.markAllRead();
-                if (mounted) {
-                  setState(() {
-                    _data = _load();
-                  });
-                }
-              },
+              onPressed: _saving ? null : () => _mutate(_api.markAllRead),
               child: const Text('Mark all as read'),
             ),
+            if (data.inbox.items.isEmpty)
+              const ActionMessage(
+                title: 'You are all caught up',
+                message: 'New updates will appear here. You can choose which updates to receive in Preferences.',
+              ),
             ...data.inbox.items.map(
               (item) => ListTile(
                 title: Text(item.title),
                 subtitle: Text(
                   item.createdAt == null
                       ? item.body
-                      : '${item.body}\n${item.createdAt}',
+                      : '${item.body}\n${readableDate(item.createdAt)}',
                 ),
                 trailing: item.read ? null : const Icon(Icons.circle, size: 10),
-                onTap: () async {
-                  if (!item.read) {
-                    await _api.markRead(item.id);
-                    if (mounted) {
-                      setState(() {
-                        _data = _load();
-                      });
-                    }
-                  }
-                },
+                onTap: _saving || item.read
+                    ? null
+                    : () => _mutate(() => _api.markRead(item.id)),
               ),
             ),
             if (data.inbox.hasMore)

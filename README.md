@@ -229,12 +229,23 @@ flutter pub get
 flutter run
 ```
 
-The first-launch onboarding, authentication flows, home overview, five-item
-bottom navigation, and account profile editing are implemented. The home
-overview introduces the planned skin analysis, routines, and product discovery
-without presenting them as available features. Camera analysis, skin analysis,
-routine tracking, and recommendations are not available yet because their
-backend workflows are not implemented.
+Home shows a personal greeting, the latest analysis, and today's routine with
+shortcuts to each feature. Each overview section can fail independently.
+Android camera capture uses a wide oval guide; a stable, centred face enables
+**Take photo**. Capture is manual, followed by review, retake, and consent.
+
+Upload progress reflects preparing, uploading, and submitting. After the API
+accepts a session, users can leave the screen and reopen it from Analysis.
+Session details reconcile Socket.IO events through REST and poll every four
+seconds while pending; a network error retains the session and offers retry.
+Completed reports show the summary first, with expandable Premium details.
+
+Routine separates Morning and Evening, saves daily check-ins, and uses a
+scrollable editor page. Account shows profile information and the server's
+`GET /account/entitlements` plan. Purchases remain on the website; plan status
+is refreshed when the app resumes. Override the default website origin when
+needed with `--dart-define=GLOWNSCAN_WEBSITE_URL=https://your-website.example/`.
+Access and refresh tokens are never included in the website URL.
 
 The Account tab loads `/auth/profile`, updates personal details with `PATCH
 /auth/profile`, and logs out through `/auth/logout`. Avatar changes use the signed
@@ -246,7 +257,7 @@ the mobile app only receives the short-lived signed upload parameters.
 ## Design system
 
 The mobile UI follows the GlowScan Pink Editorial design system documented in
-[`docs/design/CLAUDE.md`](docs/design/CLAUDE.md), adapted from the website for
+[`.codex/DESIGN.md`](.codex/DESIGN.md), adapted from the website for
 touch-first layouts. Shared Flutter color, typography, form, and button tokens
 are defined in `lib/core/theme/app_theme.dart`.
 

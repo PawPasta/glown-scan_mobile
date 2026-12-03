@@ -3,6 +3,48 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:glown_scan_mobile/features/skin/widgets/skin_analysis_result_view.dart';
 
 void main() {
+  testWidgets('Premium report remains readable with large text at 320dp', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: MediaQuery(
+          data: MediaQueryData(textScaler: TextScaler.linear(1.8)),
+          child: Scaffold(
+            body: SingleChildScrollView(
+              child: SkinAnalysisResultView(
+                result: {
+                  'summary': {
+                    'overallSkinScore': 76,
+                    'confidence': .75,
+                    'notes': ['Lighting can affect this estimate.'],
+                  },
+                  'quality': {'accepted': true, 'issues': []},
+                  'metrics': {
+                    'unevenTexture': {
+                      'score': 22,
+                      'confidence': .6,
+                      'visibility': 'CLEAR',
+                    },
+                  },
+                  'limitations': ['One photo only.'],
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.ensureVisible(find.text('Explore report details'));
+    await tester.tap(find.text('Explore report details'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Uneven Texture'));
+    expect(find.text('Uneven Texture'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('presents Free summary, quality issues, and Premium details', (
     tester,
   ) async {
@@ -114,6 +156,10 @@ void main() {
     );
 
     expect(find.text('88'), findsOneWidget);
+    expect(find.text('Skin metrics'), findsNothing);
+    await tester.ensureVisible(find.text('Explore report details'));
+    await tester.tap(find.text('Explore report details'));
+    await tester.pumpAndSettle();
     expect(find.text('Photo quality looks good'), findsOneWidget);
     expect(find.text('Skin profile'), findsOneWidget);
     expect(find.text('Skin type: Oily'), findsOneWidget);
@@ -131,10 +177,10 @@ void main() {
     expect(find.text('Visible Oiliness'), findsOneWidget);
     expect(
       find.textContaining('Image area: (345, 362) to (478, 645)'),
-      findsOneWidget,
+      findsNothing,
     );
     expect(find.text('Shine'), findsOneWidget);
-    expect(find.textContaining('Image point: (503, 412)'), findsOneWidget);
+    expect(find.textContaining('Image point: (503, 412)'), findsNothing);
     expect(find.text('Assessment limitations'), findsOneWidget);
     expect(find.text('One image only'), findsOneWidget);
     expect(find.text('Unlock your complete skin report'), findsNothing);

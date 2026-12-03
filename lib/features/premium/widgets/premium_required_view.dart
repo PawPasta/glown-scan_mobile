@@ -1,16 +1,19 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
+import 'subscription_button.dart';
 
 class PremiumRequiredView extends StatelessWidget {
   const PremiumRequiredView({
     required this.feature,
     this.compact = false,
+    this.onRefresh,
     super.key,
   });
 
   final String feature;
   final bool compact;
+  final VoidCallback? onRefresh;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -34,6 +37,14 @@ class PremiumRequiredView extends StatelessWidget {
         Text(
           'An active Premium subscription is needed to use $feature. Manage your subscription on the GlowScan website.',
         ),
+        const SizedBox(height: 12),
+        SubscriptionButton(onReturn: onRefresh),
+        if (onRefresh != null)
+          TextButton.icon(
+            onPressed: onRefresh,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Check access again'),
+          ),
       ],
     ),
   );
