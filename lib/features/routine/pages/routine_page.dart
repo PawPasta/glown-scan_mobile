@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/experience_widgets.dart';
 import '../../premium/widgets/premium_required_view.dart';
 import '../services/routine_api.dart';
 
@@ -17,6 +18,22 @@ class RoutinePage extends StatefulWidget {
 class _RoutinePageState extends State<RoutinePage> {
   late final RoutineApiContract _api = widget.api ?? RoutineApi();
   late Future<_RoutineData> _data = _load();
+  String _period = 'MORNING';
+  bool _working = false;
+  bool _savingCheckIn = false;
+
+  Future<void> _refresh() async {
+    final next = _load();
+    setState(() {
+      _data = next;
+    });
+    try {
+      await next;
+    } catch (_) {
+      // The FutureBuilder keeps the error or Premium recovery action visible.
+    }
+  }
+
   Future<_RoutineData> _load() async =>
       _RoutineData(await _api.getCurrent(), await _api.getToday());
   @override
@@ -28,6 +45,8 @@ class _RoutinePageState extends State<RoutinePage> {
   String _key() =>
       '${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1 << 32)}';
   Future<void> _generate() async {
+    if (_working) return;
+    setState(() => _working = true);
     try {
       await _api.createDraft(idempotencyKey: _key());
       if (mounted) {
@@ -40,10 +59,36 @@ class _RoutinePageState extends State<RoutinePage> {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(e.message)));
       }
+    } finally {
+      if (mounted) setState(() => _working = false);
     }
   }
 
   Future<void> _transition(SkinRoutine routine, String action) async {
+    if (_working || _savingCheckIn) return;
+    if (action == 'complete') {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Archive this routine?'),
+          content: const Text(
+            'Your check-in history will be kept. This routine will no longer accept daily check-ins.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Keep routine'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Archive routine'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+    setState(() => _working = true);
     try {
       await _api.transition(routine.id, action);
       if (mounted) {
@@ -56,17 +101,28 @@ class _RoutinePageState extends State<RoutinePage> {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(e.message)));
       }
+    } finally {
+      if (mounted) setState(() => _working = false);
     }
   }
 
-  Future<void> _toggle(RoutineToday today, String id) async {
+  Future<void> _toggle(
+    SkinRoutine routine,
+    RoutineToday today,
+    String id,
+  ) async {
+    if (_savingCheckIn || _working || routine.status != 'ACTIVE') return;
+    setState(() => _savingCheckIn = true);
     final next = {...today.completedStepIds};
     next.contains(id) ? next.remove(id) : next.add(id);
     try {
-      await _api.saveToday(date: today.date, completedStepIds: next.toList());
+      final saved = await _api.saveToday(
+        date: today.date,
+        completedStepIds: next.toList(),
+      );
       if (mounted) {
         setState(() {
-          _data = _load();
+          _data = Future.value(_RoutineData(routine, saved));
         });
       }
     } on ApiException catch (e) {
@@ -74,15 +130,18 @@ class _RoutinePageState extends State<RoutinePage> {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(e.message)));
       }
+    } finally {
+      if (mounted) setState(() => _savingCheckIn = false);
     }
   }
 
   Future<void> _editRoutine(SkinRoutine routine) async {
-    final changes = await showDialog<_RoutineDraft>(
-      context: context,
-      builder: (_) => _RoutineEditorDialog(routine: routine),
+    if (_working || _savingCheckIn) return;
+    final changes = await Navigator.of(context).push<_RoutineDraft>(
+      MaterialPageRoute(builder: (_) => _RoutineEditorPage(routine: routine)),
     );
-    if (changes == null) return;
+    if (changes == null || !mounted) return;
+    setState(() => _working = true);
     try {
       await _api.updateRoutine(
         routineId: routine.id,
@@ -100,6 +159,8 @@ class _RoutinePageState extends State<RoutinePage> {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(error.message)));
       }
+    } finally {
+      if (mounted) setState(() => _working = false);
     }
   }
 
@@ -124,7 +185,7 @@ class _RoutinePageState extends State<RoutinePage> {
                     children: history.items
                         .map(
                           (item) => ListTile(
-                            title: Text(item.date),
+                            title: Text(readableDate(item.date)),
                             subtitle: Text(
                               '${item.completedStepIds.length} steps completed · ${item.streakDays}-day streak',
                             ),
@@ -155,92 +216,152 @@ class _RoutinePageState extends State<RoutinePage> {
     future: _data,
     builder: (context, snapshot) {
       if (snapshot.connectionState != ConnectionState.done) {
-        return const Center(child: CircularProgressIndicator());
+        return const ContentSkeleton();
       }
       if (snapshot.hasError) {
         if (_isPremiumRequired(snapshot.error)) {
-          return const Center(
+          return Center(
             child: SingleChildScrollView(
               padding: EdgeInsets.all(20),
-              child: PremiumRequiredView(feature: 'your personalised routine'),
+              child: PremiumRequiredView(
+                feature: 'your personalised routine',
+                onRefresh: _refresh,
+              ),
             ),
           );
         }
-        return Center(
-          child: FilledButton(
-            onPressed: () => setState(() {
-              _data = _load();
-            }),
-            child: const Text('Try again'),
-          ),
+        return ActionMessage(
+          title: 'Your routine could not load',
+          message: 'Check your connection and try again.',
+          actionLabel: 'Try again',
+          onAction: _refresh,
         );
       }
       final data = snapshot.requireData;
       final routine = data.routine;
-      if (routine == null) return _EmptyRoutine(onGenerate: _generate);
+      if (routine == null) {
+        return _EmptyRoutine(
+          onGenerate: _working ? null : _generate,
+          working: _working,
+        );
+      }
       final today = data.today;
-      return ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          Text(routine.title, style: Theme.of(context).textTheme.headlineSmall),
-          const SizedBox(height: 6),
-          Text('Status: ${routine.status.toLowerCase()}'),
-          Wrap(
-            spacing: 8,
-            children: [
-              OutlinedButton.icon(
-                onPressed: () => _editRoutine(routine),
-                icon: const Icon(Icons.edit_outlined),
-                label: const Text('Edit routine'),
+      final selectedSteps = _period == 'MORNING'
+          ? routine.morningSteps
+          : routine.eveningSteps;
+      final pending = selectedSteps
+          .where((step) => today?.completedStepIds.contains(step.id) != true)
+          .toList();
+      return RefreshIndicator(
+        onRefresh: _refresh,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(20),
+          children: [
+            Text(
+              routine.title,
+              style: Theme.of(context).textTheme.headlineSmall,
+            ),
+            const SizedBox(height: 6),
+            Text('Status: ${routine.status.toLowerCase()}'),
+            if (_working)
+              const LinearProgressIndicator(semanticsLabel: 'Updating routine'),
+            if (routine.status != 'ACTIVE')
+              const Text(
+                'Activate or resume your routine to record daily check-ins.',
               ),
-              OutlinedButton.icon(
-                onPressed: _showHistory,
-                icon: const Icon(Icons.history),
-                label: const Text('Check-in history'),
-              ),
-            ],
-          ),
-          if (today != null) _ProgressCard(today),
-          const SizedBox(height: 20),
-          _Steps(
-            title: 'Morning',
-            steps: routine.morningSteps,
-            today: today,
-            onToggle: _toggle,
-          ),
-          const SizedBox(height: 20),
-          _Steps(
-            title: 'Evening',
-            steps: routine.eveningSteps,
-            today: today,
-            onToggle: _toggle,
-          ),
-          const SizedBox(height: 20),
-          Wrap(
-            spacing: 8,
-            children: [
-              if (routine.status == 'DRAFT' || routine.status == 'PAUSED')
-                FilledButton(
-                  onPressed: () => _transition(routine, 'activate'),
-                  child: Text(
-                    routine.status == 'DRAFT'
-                        ? 'Activate routine'
-                        : 'Resume routine',
+            Wrap(
+              spacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _working || _savingCheckIn
+                      ? null
+                      : () => _editRoutine(routine),
+                  icon: const Icon(Icons.edit_outlined),
+                  label: const Text('Edit routine'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _showHistory,
+                  icon: const Icon(Icons.history),
+                  label: const Text('Check-in history'),
+                ),
+              ],
+            ),
+            if (today != null) _ProgressCard(today),
+            const SizedBox(height: 20),
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              children: [
+                for (final period in ['MORNING', 'EVENING'])
+                  ChoiceChip(
+                    avatar: Icon(
+                      period == 'MORNING'
+                          ? Icons.wb_sunny_outlined
+                          : Icons.nightlight_outlined,
+                    ),
+                    label: Text(period == 'MORNING' ? 'Morning' : 'Evening'),
+                    selected: _period == period,
+                    onSelected: (_) => setState(() => _period = period),
                   ),
-                ),
-              if (routine.status == 'ACTIVE')
-                OutlinedButton(
-                  onPressed: () => _transition(routine, 'pause'),
-                  child: const Text('Pause'),
-                ),
-              if (routine.status != 'COMPLETED')
-                TextButton(
-                  onPressed: () => _transition(routine, 'complete'),
-                  child: const Text('Complete routine'),
-                ),
-            ],
-          ),
-        ],
+              ],
+            ),
+            const SizedBox(height: 16),
+            if (routine.status == 'ACTIVE' && selectedSteps.isNotEmpty)
+              Text(
+                pending.isEmpty
+                    ? 'All steps for this period are checked off.'
+                    : 'Next: ${pending.first.title}',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            if (_savingCheckIn)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: Text('Saving check-in...'),
+              ),
+            const SizedBox(height: 12),
+            _Steps(
+              title: _period == 'MORNING' ? 'Morning steps' : 'Evening steps',
+              steps: selectedSteps,
+              today: today,
+              onToggle:
+                  routine.status == 'ACTIVE' && !_savingCheckIn && !_working
+                  ? (today, id) => _toggle(routine, today, id)
+                  : null,
+            ),
+            const SizedBox(height: 20),
+            Wrap(
+              spacing: 8,
+              children: [
+                if (routine.status == 'DRAFT' || routine.status == 'PAUSED')
+                  FilledButton(
+                    onPressed: _working || _savingCheckIn
+                        ? null
+                        : () => _transition(routine, 'activate'),
+                    child: Text(
+                      routine.status == 'DRAFT'
+                          ? 'Activate routine'
+                          : 'Resume routine',
+                    ),
+                  ),
+                if (routine.status == 'ACTIVE')
+                  OutlinedButton(
+                    onPressed: _working || _savingCheckIn
+                        ? null
+                        : () => _transition(routine, 'pause'),
+                    child: const Text('Pause'),
+                  ),
+                if (routine.status != 'COMPLETED')
+                  TextButton(
+                    onPressed: _working || _savingCheckIn
+                        ? null
+                        : () => _transition(routine, 'complete'),
+                    child: const Text('Archive routine'),
+                  ),
+              ],
+            ),
+          ],
+        ),
       );
     },
   );
@@ -256,8 +377,9 @@ class _RoutineData {
 }
 
 class _EmptyRoutine extends StatelessWidget {
-  const _EmptyRoutine({required this.onGenerate});
-  final VoidCallback onGenerate;
+  const _EmptyRoutine({required this.onGenerate, required this.working});
+  final VoidCallback? onGenerate;
+  final bool working;
   @override
   Widget build(BuildContext context) => Center(
     child: Padding(
@@ -280,7 +402,9 @@ class _EmptyRoutine extends StatelessWidget {
           FilledButton.icon(
             onPressed: onGenerate,
             icon: const Icon(Icons.auto_awesome),
-            label: const Text('Generate my routine'),
+            label: Text(
+              working ? 'Creating routine...' : 'Generate my routine',
+            ),
           ),
         ],
       ),
@@ -324,7 +448,7 @@ class _Steps extends StatelessWidget {
   final String title;
   final List<RoutineStep> steps;
   final RoutineToday? today;
-  final void Function(RoutineToday, String) onToggle;
+  final void Function(RoutineToday, String)? onToggle;
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -338,9 +462,9 @@ class _Steps extends StatelessWidget {
           (step) => Card(
             child: CheckboxListTile(
               value: today?.completedStepIds.contains(step.id) ?? false,
-              onChanged: today == null
+              onChanged: today == null || onToggle == null
                   ? null
-                  : (_) => onToggle(today!, step.id),
+                  : (_) => onToggle!(today!, step.id),
               title: Text(step.title),
               subtitle: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -371,16 +495,16 @@ class _RoutineDraft {
   final List<RoutineStep> eveningSteps;
 }
 
-class _RoutineEditorDialog extends StatefulWidget {
-  const _RoutineEditorDialog({required this.routine});
+class _RoutineEditorPage extends StatefulWidget {
+  const _RoutineEditorPage({required this.routine});
 
   final SkinRoutine routine;
 
   @override
-  State<_RoutineEditorDialog> createState() => _RoutineEditorDialogState();
+  State<_RoutineEditorPage> createState() => _RoutineEditorPageState();
 }
 
-class _RoutineEditorDialogState extends State<_RoutineEditorDialog> {
+class _RoutineEditorPageState extends State<_RoutineEditorPage> {
   final _formKey = GlobalKey<FormState>();
   late final _titleController = TextEditingController(
     text: widget.routine.title,
@@ -463,15 +587,18 @@ class _RoutineEditorDialogState extends State<_RoutineEditorDialog> {
   );
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Edit routine'),
-    content: SizedBox(
-      width: 420,
-      height: 520,
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Edit routine')),
+    body: SafeArea(
       child: Form(
         key: _formKey,
         child: ListView(
+          padding: const EdgeInsets.all(20),
           children: [
+            const Text(
+              'Arrange a routine that fits your day. Changes apply when you save.',
+            ),
+            const SizedBox(height: 16),
             TextFormField(
               controller: _titleController,
               decoration: const InputDecoration(labelText: 'Routine title'),
@@ -483,30 +610,29 @@ class _RoutineEditorDialogState extends State<_RoutineEditorDialog> {
             _stepFields('MORNING'),
             const SizedBox(height: 12),
             _stepFields('EVENING'),
+            const SizedBox(height: 24),
+            FilledButton(
+              onPressed: () {
+                if (!_formKey.currentState!.validate()) return;
+                Navigator.pop(
+                  context,
+                  _RoutineDraft(
+                    title: _titleController.text.trim(),
+                    morningSteps: _morning,
+                    eveningSteps: _evening,
+                  ),
+                );
+              },
+              child: const Text('Save changes'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
           ],
         ),
       ),
     ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed: () {
-          if (!_formKey.currentState!.validate()) return;
-          Navigator.pop(
-            context,
-            _RoutineDraft(
-              title: _titleController.text.trim(),
-              morningSteps: _morning,
-              eveningSteps: _evening,
-            ),
-          );
-        },
-        child: const Text('Save changes'),
-      ),
-    ],
   );
 }
 

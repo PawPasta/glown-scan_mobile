@@ -4,6 +4,26 @@ import 'package:glown_scan_mobile/features/skin/pages/skin_hub_page.dart';
 import 'package:glown_scan_mobile/features/skin/services/skin_care_api.dart';
 
 void main() {
+  testWidgets('opens a report as a full page and refreshes history on return', (
+    tester,
+  ) async {
+    final api = _FakeSkinCareApi();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: SkinHubPage(api: api)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Report ready'));
+    await tester.pumpAndSettle();
+    expect(find.text('Analysis report'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(api.requestedPages, [1, 1]);
+    expect(find.text('Recent analyses'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('loads the next analysis history page on demand', (tester) async {
     final api = _FakeSkinCareApi();
     await tester.pumpWidget(

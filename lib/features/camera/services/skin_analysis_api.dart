@@ -88,6 +88,8 @@ class SkinAnalysisUploadIntent {
   }
 }
 
+enum AnalysisUploadStage { preparing, uploading, submitting }
+
 class SkinAnalysisApi {
   SkinAnalysisApi({
     ApiClient? apiClient,
@@ -115,6 +117,7 @@ class SkinAnalysisApi {
     required bool consentAccepted,
     required SkinAnalysisConsentInfo consentInfo,
     String? idempotencyKey,
+    void Function(AnalysisUploadStage)? onProgress,
   }) async {
     if (!consentAccepted) {
       throw const ApiException(
@@ -122,6 +125,7 @@ class SkinAnalysisApi {
         kind: ApiErrorKind.validation,
       );
     }
+    onProgress?.call(AnalysisUploadStage.preparing);
     final intent = SkinAnalysisUploadIntent.fromJson(
       (await _apiClient.post(
         ApiEndpoints.skinAnalysisUploadIntent,
@@ -164,6 +168,7 @@ class SkinAnalysisApi {
           );
     final http.Response cloudinaryResponse;
     try {
+      onProgress?.call(AnalysisUploadStage.uploading);
       cloudinaryResponse = await http.Response.fromStream(
         await _cloudinaryClient.send(upload).timeout(uploadTimeout),
       ).timeout(uploadTimeout);
@@ -202,6 +207,7 @@ class SkinAnalysisApi {
         kind: ApiErrorKind.invalidResponse,
       );
     }
+    onProgress?.call(AnalysisUploadStage.submitting);
     return SkinAnalysisSession.fromJson(
       (await _apiClient.post(
         ApiEndpoints.skinAnalysisAnalyze,

@@ -1,16 +1,19 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../premium/widgets/subscription_button.dart';
 
 class SkinAnalysisResultView extends StatelessWidget {
   const SkinAnalysisResultView({
     required this.result,
     this.requiresPremium = false,
+    this.onRefresh,
     super.key,
   });
 
   final Object? result;
   final bool requiresPremium;
+  final VoidCallback? onRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -40,41 +43,50 @@ class SkinAnalysisResultView extends StatelessWidget {
         ],
         const SizedBox(height: 12),
         if (requiresPremium)
-          const _PremiumUpsellCard()
+          _PremiumUpsellCard(onRefresh: onRefresh)
         else ...[
-          _ProfileSection(value: data['skinProfile']),
-          _ScoreGroup(
-            title: 'Skin metrics',
-            icon: Icons.insights_outlined,
-            value: data['metrics'],
-            scoreLabel: 'Metric score',
-          ),
-          _ScoreGroup(
-            title: 'Face regions',
-            icon: Icons.grid_view_rounded,
-            value: data['regions'],
-            scoreLabel: 'Region score',
-          ),
-          _RecordGroup(
-            title: 'What we observed',
-            icon: Icons.notes_outlined,
-            value: data['observations'],
-            descriptionKey: 'note',
-            showBounds: true,
-          ),
-          _RecordGroup(
-            title: 'Highlights',
-            icon: Icons.star_outline_rounded,
-            value: data['highlights'],
-            descriptionKey: 'label',
-            showPoint: true,
-          ),
-          _ListSection(
-            title: 'Assessment limitations',
-            icon: Icons.info_outline_rounded,
-            value: data['limitations'],
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            title: const Text('Explore report details'),
+            subtitle: const Text('Metrics, regions and observations'),
+            children: [
+              _ProfileSection(value: data['skinProfile']),
+              _ScoreGroup(
+                title: 'Skin metrics',
+                icon: Icons.insights_outlined,
+                value: data['metrics'],
+                scoreLabel: 'Metric score',
+              ),
+              _ScoreGroup(
+                title: 'Face regions',
+                icon: Icons.grid_view_rounded,
+                value: data['regions'],
+                scoreLabel: 'Region score',
+              ),
+              _RecordGroup(
+                title: 'What we observed',
+                icon: Icons.notes_outlined,
+                value: data['observations'],
+                descriptionKey: 'note',
+              ),
+              _RecordGroup(
+                title: 'Highlights',
+                icon: Icons.star_outline_rounded,
+                value: data['highlights'],
+                descriptionKey: 'label',
+              ),
+            ],
           ),
         ],
+        _ListSection(
+          title: 'Assessment limitations',
+          icon: Icons.info_outline_rounded,
+          value: data['limitations'],
+        ),
+        const SizedBox(height: 12),
+        const Text(
+          'Confidence describes how certain the AI is about this image estimate. It is not a measure of health or a diagnosis.',
+        ),
         const SizedBox(height: 12),
         const Text(
           'Cosmetic visual estimate only. This is not a medical diagnosis.',
@@ -136,7 +148,7 @@ class _ScoreCard extends StatelessWidget {
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 const SizedBox(height: 3),
-                const Text('A visual estimate out of 100'),
+                const Text('An estimate from this photo, out of 100'),
                 if (confidenceText != null) ...[
                   const SizedBox(height: 8),
                   Container(
@@ -257,7 +269,12 @@ class _InsightSection extends StatelessWidget {
           children: [
             Icon(icon, color: AppTheme.deepRose, size: 20),
             const SizedBox(width: 8),
-            Text(title, style: Theme.of(context).textTheme.titleMedium),
+            Expanded(
+              child: Text(
+                title,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
           ],
         ),
         const SizedBox(height: 10),
@@ -336,7 +353,12 @@ class _ScoreGroup extends StatelessWidget {
         icon: icon,
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final width = (constraints.maxWidth - 10) / 2;
+            final twoColumns =
+                constraints.maxWidth >= 360 &&
+                MediaQuery.textScalerOf(context).scale(14) <= 20;
+            final width = twoColumns
+                ? (constraints.maxWidth - 10) / 2
+                : constraints.maxWidth;
             return Wrap(
               spacing: 10,
               runSpacing: 10,
@@ -463,16 +485,12 @@ class _RecordGroup extends StatelessWidget {
     required this.icon,
     required this.value,
     required this.descriptionKey,
-    this.showBounds = false,
-    this.showPoint = false,
   });
 
   final String title;
   final IconData icon;
   final Object? value;
   final String descriptionKey;
-  final bool showBounds;
-  final bool showPoint;
 
   @override
   Widget build(BuildContext context) {
@@ -495,8 +513,6 @@ class _RecordGroup extends StatelessWidget {
               _RecordCard(
                 data: _asMap(records[index]),
                 descriptionKey: descriptionKey,
-                showBounds: showBounds,
-                showPoint: showPoint,
               ),
             ],
           ],
@@ -507,17 +523,10 @@ class _RecordGroup extends StatelessWidget {
 }
 
 class _RecordCard extends StatelessWidget {
-  const _RecordCard({
-    required this.data,
-    required this.descriptionKey,
-    required this.showBounds,
-    required this.showPoint,
-  });
+  const _RecordCard({required this.data, required this.descriptionKey});
 
   final Map<String, Object?> data;
   final String descriptionKey;
-  final bool showBounds;
-  final bool showPoint;
 
   @override
   Widget build(BuildContext context) {
@@ -526,10 +535,6 @@ class _RecordCard extends StatelessWidget {
     final confidence = data['confidence'];
     final severity = data['severity'];
     final visibility = _readableValue(data['visibility']);
-    final box = data['box2d'];
-    final pointX = data['x'];
-    final pointY = data['y'];
-    final radius = data['radius'];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -556,21 +561,6 @@ class _RecordCard extends StatelessWidget {
               if (visibility.isNotEmpty)
                 _InfoChip(label: 'Visibility', value: visibility),
             ],
-          ),
-        ],
-        if (showBounds && box is List && box.length >= 4) ...[
-          const SizedBox(height: 8),
-          Text(
-            'Image area: (${box[0]}, ${box[1]}) to (${box[2]}, ${box[3]})',
-            style: const TextStyle(color: AppTheme.mutedText, fontSize: 12),
-          ),
-        ],
-        if (showPoint && pointX is num && pointY is num) ...[
-          const SizedBox(height: 8),
-          Text(
-            'Image point: (${_numberText(pointX)}, ${_numberText(pointY)})'
-            '${radius is num ? ' · radius ${_numberText(radius)}' : ''}',
-            style: const TextStyle(color: AppTheme.mutedText, fontSize: 12),
           ),
         ],
       ],
@@ -633,17 +623,14 @@ class _BulletList extends StatelessWidget {
 }
 
 class _PremiumUpsellCard extends StatelessWidget {
-  const _PremiumUpsellCard();
+  const _PremiumUpsellCard({this.onRefresh});
+  final VoidCallback? onRefresh;
 
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(18),
     decoration: BoxDecoration(
-      gradient: const LinearGradient(
-        colors: [AppTheme.deepRose, AppTheme.rose],
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-      ),
+      color: AppTheme.deepRose,
       borderRadius: BorderRadius.circular(18),
     ),
     child: Column(
@@ -691,6 +678,17 @@ class _PremiumUpsellCard extends StatelessWidget {
           'Manage your subscription on the GlowScan website.',
           style: TextStyle(color: AppTheme.paper, fontWeight: FontWeight.w600),
         ),
+        const SizedBox(height: 12),
+        Container(
+          color: AppTheme.paper,
+          child: SubscriptionButton(onReturn: onRefresh),
+        ),
+        if (onRefresh != null)
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: AppTheme.paper),
+            onPressed: onRefresh,
+            child: const Text('Check access again'),
+          ),
       ],
     ),
   );

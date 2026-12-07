@@ -4,11 +4,13 @@ import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../premium/widgets/premium_required_view.dart';
 import '../services/skin_care_api.dart';
-import '../widgets/skin_analysis_result_view.dart';
+import '../../../core/widgets/experience_widgets.dart';
+import 'analysis_detail_page.dart';
 import 'product_detail_page.dart';
 
 class SkinHubPage extends StatefulWidget {
-  const SkinHubPage({this.api, super.key});
+  const SkinHubPage({this.api, this.onNewScan, super.key});
+  final VoidCallback? onNewScan;
   final SkinCareApiContract? api;
 
   @override
@@ -105,50 +107,28 @@ class _SkinHubPageState extends State<SkinHubPage> {
     return 'General product matches.';
   }
 
-  Future<void> _openAnalysisDetails(SkinAnalysisSession item) async {
+  Future<void> _refresh() async {
+    final next = _load();
+    setState(() {
+      _data = next;
+    });
     try {
-      final session = await _api.getAnalysisSession(item.id);
-      if (!mounted) return;
-      await showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text('Analysis ${session.status.toLowerCase()}'),
-          content: SizedBox(
-            width: 480,
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (session.createdAt != null)
-                    Text('Created: ${session.createdAt}'),
-                  if (session.completedAt != null)
-                    Text('Completed: ${session.completedAt}'),
-                  if (session.errorCode != null)
-                    Text('Error: ${session.errorCode}'),
-                  const SizedBox(height: 12),
-                  SkinAnalysisResultView(
-                    result: session.result,
-                    requiresPremium: session.requiresPremium,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Close'),
-            ),
-          ],
-        ),
-      );
-    } on ApiException catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
-      }
+      await next;
+    } catch (_) {
+      // The FutureBuilder displays a retry action if refreshing also fails.
     }
+  }
+
+  Future<void> _openAnalysisDetails(SkinAnalysisSession item) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => AnalysisDetailPage(
+          session: item,
+          loadSession: _api.getAnalysisSession,
+        ),
+      ),
+    );
+    if (mounted) await _refresh();
   }
 
   @override
@@ -156,7 +136,7 @@ class _SkinHubPageState extends State<SkinHubPage> {
     future: _data,
     builder: (context, snapshot) {
       if (snapshot.connectionState != ConnectionState.done) {
-        return const Center(child: CircularProgressIndicator());
+        return const ContentSkeleton();
       }
       if (snapshot.hasError) {
         return _LoadError(
@@ -167,12 +147,9 @@ class _SkinHubPageState extends State<SkinHubPage> {
       }
       final data = snapshot.requireData;
       return RefreshIndicator(
-        onRefresh: () async {
-          setState(() {
-            _data = _load();
-          });
-        },
+        onRefresh: _refresh,
         child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
           children: [
             Text(
@@ -196,9 +173,13 @@ class _SkinHubPageState extends State<SkinHubPage> {
             ),
             const SizedBox(height: 10),
             if (data.history.items.isEmpty)
-              const _EmptyCard(
+              ActionMessage(
+                title: 'Your reports start here',
                 message:
                     'Your completed and in-progress analyses will appear here.',
+                icon: Icons.camera_alt_outlined,
+                actionLabel: 'Start a scan',
+                onAction: widget.onNewScan,
               )
             else
               ...data.history.items.map(
@@ -231,7 +212,8 @@ class _SkinHubPageState extends State<SkinHubPage> {
             ),
             const SizedBox(height: 10),
             if (data.recommendationsRequirePremium)
-              const PremiumRequiredView(
+              PremiumRequiredView(
+                onRefresh: _refresh,
                 feature: 'personalised product recommendations',
                 compact: true,
               )
@@ -247,7 +229,7 @@ class _SkinHubPageState extends State<SkinHubPage> {
                 ),
               if (data.recommendationsGeneratedAt != null)
                 Text(
-                  'Updated ${data.recommendationsGeneratedAt}',
+                  'Updated ${readableDate(data.recommendationsGeneratedAt)}',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ...data.recommendations.map(
@@ -459,12 +441,14 @@ class _AnalysisTile extends StatelessWidget {
       leading: Icon(
         item.status == 'SUCCEEDED'
             ? Icons.check_circle_outline
+            : item.status == 'FAILED'
+            ? Icons.error_outline
             : Icons.hourglass_top_outlined,
         color: AppTheme.deepRose,
       ),
-      title: Text(item.status.toLowerCase().replaceAll('_', ' ')),
-      subtitle: Text(item.createdAt ?? 'Analysis session'),
-      trailing: item.errorCode == null ? null : const Icon(Icons.error_outline),
+      title: Text(analysisStatusLabel(item.status)),
+      subtitle: Text(readableDate(item.createdAt)),
+      trailing: const Icon(Icons.chevron_right),
     ),
   );
 }
@@ -518,12 +502,12 @@ class _LoadError extends StatelessWidget {
   const _LoadError({required this.onRetry});
   final VoidCallback onRetry;
   @override
-  Widget build(BuildContext context) => Center(
-    child: FilledButton.icon(
-      onPressed: onRetry,
-      icon: const Icon(Icons.refresh),
-      label: const Text('Try again'),
-    ),
+  Widget build(BuildContext context) => ActionMessage(
+    title: 'Your skin hub could not load',
+    message: 'Check your connection, then try again.',
+    icon: Icons.cloud_off_outlined,
+    actionLabel: 'Try again',
+    onAction: onRetry,
   );
 }
 
